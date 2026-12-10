@@ -11,7 +11,7 @@
 // @grant        GM_setValue
 // @grant        GM_getValue
 // @connect      *.ai-augmented.com
-// @homepageURL https://blog.zygame1314.site
+// @homepageURL https://blog.zygame1314.com
 // ==/UserScript==
 
 (function () {
