@@ -19,6 +19,8 @@
     const domain = window.location.hostname;
     let xiaoYaRecorder = null;
     let lastGroupId = undefined;
+    let routeAbortController = null;
+    let recorderAbortController = null;
     function getGroupIdFromUrl() {
         const url = window.location.href;
         const match = url.match(/mycourse\/(\d+)/);
@@ -484,6 +486,7 @@
                         isFreedomMode = true;
                         toggleSwitch.parentElement.querySelector('span').style.backgroundColor = '#92400E';
                         toggleSwitch.parentElement.querySelector('span > span').style.transform = 'translateX(24px)';
+                        if (!container.isConnected) return;
                         showTaskList(container, tasks, resources);
                     },
                     () => {
@@ -494,6 +497,7 @@
                 isFreedomMode = false;
                 toggleSwitch.parentElement.querySelector('span').style.backgroundColor = '#D1D5DB';
                 toggleSwitch.parentElement.querySelector('span > span').style.transform = 'translateX(0)';
+                if (!container.isConnected) return;
                 showTaskList(container, tasks, resources);
             }
         });
@@ -1358,32 +1362,39 @@
                 selectAllLabel.style.fontSize = '12px';
                 selectAllLabel.style.color = '#6B7280';
                 selectAllLabel.style.cursor = 'pointer';
+                const updateSelectAllStyle = () => {
+                    if (selectAllCheckbox.checked) {
+                        selectAllCheckbox.style.backgroundColor = '#4CAF50';
+                        selectAllCheckbox.style.borderColor = '#4CAF50';
+                        selectAllCheckbox.style.backgroundImage = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z'/%3E%3C/svg%3E\")";
+                        selectAllCheckbox.style.backgroundSize = '14px';
+                        selectAllCheckbox.style.backgroundPosition = 'center';
+                        selectAllCheckbox.style.backgroundRepeat = 'no-repeat';
+                    } else {
+                        selectAllCheckbox.style.backgroundColor = '#fff';
+                        selectAllCheckbox.style.borderColor = '#e2e8f0';
+                        selectAllCheckbox.style.backgroundImage = 'none';
+                    }
+                };
+                const syncSelectAllCheckbox = () => {
+                    const taskCheckboxes = ongoingContent.querySelectorAll('.task-checkbox:not(:disabled)');
+                    const checkedCount = ongoingContent.querySelectorAll('.task-checkbox:not(:disabled):checked').length;
+                    selectAllCheckbox.checked = checkedCount === taskCheckboxes.length && taskCheckboxes.length > 0;
+                    updateSelectAllStyle();
+                };
                 selectAllCheckbox.addEventListener('change', function () {
                     const taskCheckboxes = container.querySelectorAll('.task-checkbox:not(:disabled)[data-node-id]');
                     taskCheckboxes.forEach(checkbox => {
                         checkbox.checked = this.checked;
                         checkbox.dispatchEvent(new Event('change'));
                     });
+                    updateSelectAllStyle();
                 });
-                const observer = new MutationObserver(() => {
-                    const taskCheckboxes = container.querySelectorAll('.task-checkbox:not(:disabled)');
-                    const checkedCount = container.querySelectorAll('.task-checkbox:checked').length;
-                    selectAllCheckbox.checked = checkedCount === taskCheckboxes.length && taskCheckboxes.length > 0;
-                });
-                observer.observe(container, { childList: true, subtree: true });
-                selectAllCheckbox.addEventListener('change', function () {
-                    if (this.checked) {
-                        this.style.backgroundColor = '#4CAF50';
-                        this.style.borderColor = '#4CAF50';
-                        this.style.backgroundImage = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z'/%3E%3C/svg%3E\")";
-                        this.style.backgroundSize = '14px';
-                        this.style.backgroundPosition = 'center';
-                        this.style.backgroundRepeat = 'no-repeat';
-                    } else {
-                        this.style.backgroundColor = '#fff';
-                        this.style.borderColor = '#e2e8f0';
-                        this.style.backgroundImage = 'none';
+                ongoingContent.addEventListener('change', (e) => {
+                    if (!e.target || !e.target.classList || !e.target.classList.contains('task-checkbox')) {
+                        return;
                     }
+                    syncSelectAllCheckbox();
                 });
                 selectAllWrapper.appendChild(selectAllCheckbox);
                 selectAllWrapper.appendChild(selectAllLabel);
@@ -2107,6 +2118,9 @@
             this.isFirstRecord = true;
             this.realTimer = null;
             this.realTimeSeconds = 0;
+            this.isStarting = false;
+            this.startToken = 0;
+            this.readyTimeout = null;
             this.destroy = () => {
                 this.stop();
                 if (this.timer) {
@@ -2118,7 +2132,8 @@
                     this.realTimer = null;
                 }
             };
-            setTimeout(() => {
+            this.readyTimeout = setTimeout(() => {
+                this.readyTimeout = null;
                 this.updateStatus('info', '记录器已就绪，点击开始记录按钮开始记录学习时长');
             }, 500);
         }
@@ -2244,8 +2259,16 @@
             this.realTimeSeconds = 0;
         }
         async start() {
+            if (this.timer || this.isStarting) {
+                return Boolean(this.timer);
+            }
+            this.isStarting = true;
+            const currentStartToken = ++this.startToken;
             try {
                 const params = await this.getCurrentPageParams();
+                if (this.startToken !== currentStartToken) {
+                    return false;
+                }
                 if (!params || !params.userId || !params.groupId || !params.resourceId) {
                     this.updateStatus('error', '无法开始记录：缺少必要参数');
                     return false;
@@ -2257,20 +2280,40 @@
                 }
                 if (this.timer) return true;
                 await this.sendRecord();
+                if (this.startToken !== currentStartToken || this.timer) {
+                    return Boolean(this.timer);
+                }
                 this.timer = setInterval(() => this.sendRecord(), this.interval);
                 this.startRealTimer();
                 console.log('开始记录学习时长');
                 return true;
             } catch (error) {
-                this.updateStatus('error', '启动记录器失败：' + error.message);
+                if (this.startToken === currentStartToken) {
+                    this.updateStatus('error', '启动记录器失败：' + error.message);
+                }
                 return false;
+            } finally {
+                if (this.startToken === currentStartToken) {
+                    this.isStarting = false;
+                }
             }
         }
         stop() {
+            const wasActive = Boolean(this.timer || this.realTimer || this.isStarting);
+            this.startToken++;
+            this.isStarting = false;
+            if (this.readyTimeout) {
+                clearTimeout(this.readyTimeout);
+                this.readyTimeout = null;
+            }
             if (this.timer) {
                 clearInterval(this.timer);
                 this.timer = null;
+            }
+            if (this.realTimer) {
                 this.stopRealTimer();
+            }
+            if (wasActive) {
                 this.reset();
                 console.log('停止记录学习时长');
             }
@@ -2759,13 +2802,35 @@
         const recordStatus = recorderSection.querySelector('.record-status');
         const startBtn = recorderSection.querySelector('#start-record');
         const stopBtn = recorderSection.querySelector('#stop-record');
-        startBtn.onclick = async () => {
-            const success = await recorder.start();
-            if (!success) {
-                return;
+        const statusInfo = recorderSection.querySelector('.status-info');
+        const countElement = statusInfo.querySelector('.record-count span');
+        const timeElement = statusInfo.querySelector('.last-record-time span');
+        const messageElement = statusInfo.querySelector('.record-status-message');
+        const timeStudiedElement = statusInfo.querySelector('.total-study-time span');
+        const realTimeElement = statusInfo.querySelector('.real-time span');
+        const progressBar = statusInfo.querySelector('.progress-bar');
+        if (recorderAbortController) {
+            recorderAbortController.abort();
+        }
+        recorderAbortController = new AbortController();
+        const { signal } = recorderAbortController;
+        let animationFrameId = null;
+        signal.addEventListener('abort', () => {
+            if (animationFrameId !== null) {
+                cancelAnimationFrame(animationFrameId);
+                animationFrameId = null;
             }
+        });
+        startBtn.onclick = async () => {
+            if (startBtn.disabled) return;
             startBtn.style.opacity = '0.5';
             startBtn.disabled = true;
+            const success = await recorder.start();
+            if (!success) {
+                startBtn.style.opacity = '1';
+                startBtn.disabled = false;
+                return;
+            }
             stopBtn.style.opacity = '1';
             stopBtn.disabled = false;
             container.classList.add('recording');
@@ -2784,9 +2849,6 @@
             stopBtn.disabled = true;
             container.classList.remove('recording');
             recordStatus.style.display = 'none';
-            const statusInfo = recorderSection.querySelector('.status-info');
-            const countElement = statusInfo.querySelector('.record-count span');
-            const timeElement = statusInfo.querySelector('.last-record-time span');
             countElement.textContent = '0';
             timeElement.textContent = '暂无记录';
             timerIcon.style.transform = 'scale(0.8)';
@@ -2802,28 +2864,12 @@
         }
         document.addEventListener('timeUpdate', (e) => {
             const { realTimeSeconds } = e.detail;
-            const realTimeElement = recorderSection.querySelector('.real-time span');
             realTimeElement.textContent = formatTime(realTimeSeconds);
-        });
+        }, { signal });
         document.addEventListener('recordStatus', (e) => {
             const { type, message, count, time, totalTime, realTimeSeconds } = e.detail;
-            const statusInfo = recorderSection.querySelector('.status-info');
-            const countElement = statusInfo.querySelector('.record-count span');
-            const timeElement = statusInfo.querySelector('.last-record-time span');
-            const messageElement = statusInfo.querySelector('.record-status-message');
-            const timeStudiedElement = statusInfo.querySelector('.total-study-time span');
-            const realTimeElement = statusInfo.querySelector('.real-time span');
             timeStudiedElement.textContent = formatTime(totalTime);
             realTimeElement.textContent = formatTime(realTimeSeconds);
-            if (type === 'success') {
-                const progressBar = statusInfo.querySelector('.progress-bar');
-                progressBar.style.animation = 'none';
-                void progressBar.offsetWidth;
-                progressBar.style.animation = null;
-            }
-            countElement.classList.remove('count-update');
-            void countElement.offsetWidth;
-            countElement.classList.add('count-update');
             countElement.textContent = count;
             timeElement.textContent = time ? time.toLocaleString() : '暂无记录';
             messageElement.textContent = message;
@@ -2849,10 +2895,25 @@
                         return 'rgba(59,130,246,0.05)';
                 }
             })();
+            const shouldResetProgress = type === 'success' && progressBar;
+            if (shouldResetProgress) {
+                progressBar.style.animation = 'none';
+            }
+            countElement.classList.remove('count-update');
             messageElement.classList.remove('message-show');
-            void messageElement.offsetWidth;
-            messageElement.classList.add('message-show');
-        });
+            if (animationFrameId !== null) {
+                cancelAnimationFrame(animationFrameId);
+            }
+            animationFrameId = requestAnimationFrame(() => {
+                animationFrameId = null;
+                if (signal.aborted) return;
+                if (shouldResetProgress) {
+                    progressBar.style.animation = '';
+                }
+                countElement.classList.add('count-update');
+                messageElement.classList.add('message-show');
+            });
+        }, { signal });
         return recorderSection;
     }
     async function fetchUnfinishedTasks() {
@@ -3223,7 +3284,8 @@
             </div>
         `;
     }
-    function initTaskList() {
+    function initTaskList(routeSignal) {
+        const signal = routeSignal || routeAbortController?.signal;
         let container = document.getElementById('task-container');
         let controller = document.getElementById('task-controller');
         if (xiaoYaRecorder) {
@@ -3371,8 +3433,15 @@
         }
         let isDragging = false;
         let hasDragged = false;
+        let isTouchMoveListening = false;
         let dragStartX, dragStartY;
         let initialX, initialY;
+        const removeTouchMoveListener = () => {
+            if (isTouchMoveListening) {
+                document.removeEventListener('touchmove', onDragMove);
+                isTouchMoveListening = false;
+            }
+        };
         const onDragStart = (e) => {
             if (e.target.closest('.controller-icon')) return;
             isDragging = true;
@@ -3383,6 +3452,10 @@
             initialY = buttonPosition.y;
             controller.style.cursor = 'grabbing';
             controller.style.transition = 'transform 0.1s ease, box-shadow 0.1s ease';
+            if (e.type === 'touchstart' && !isTouchMoveListening) {
+                document.addEventListener('touchmove', onDragMove, { passive: false, signal });
+                isTouchMoveListening = true;
+            }
             e.preventDefault();
         };
         const onDragMove = (e) => {
@@ -3405,18 +3478,25 @@
             }
         };
         const onDragEnd = () => {
+            removeTouchMoveListener();
             if (!isDragging) return;
             isDragging = false;
             controller.style.cursor = 'grab';
             controller.style.transition = 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.3s ease';
             GM_setValue('controllerPosition', JSON.stringify(buttonPosition));
         };
-        controller.addEventListener('mousedown', onDragStart);
-        controller.addEventListener('touchstart', onDragStart, { passive: false });
-        document.addEventListener('mousemove', onDragMove);
-        document.addEventListener('touchmove', onDragMove, { passive: false });
-        document.addEventListener('mouseup', onDragEnd);
-        document.addEventListener('touchend', onDragEnd);
+        if (signal) {
+            signal.addEventListener('abort', () => {
+                isTouchMoveListening = false;
+                isDragging = false;
+            });
+        }
+        controller.addEventListener('mousedown', onDragStart, { signal });
+        controller.addEventListener('touchstart', onDragStart, { passive: false, signal });
+        document.addEventListener('mousemove', onDragMove, { signal });
+        document.addEventListener('mouseup', onDragEnd, { signal });
+        document.addEventListener('touchend', onDragEnd, { signal });
+        document.addEventListener('touchcancel', onDragEnd, { signal });
         let isExpanded = false;
         controller.onclick = (e) => {
             if (hasDragged) {
@@ -3457,20 +3537,19 @@
             if (isExpanded) {
                 updateContainerPosition();
             }
-        });
+        }, { signal });
         const GROUP_ID = getGroupIdFromUrl();
         if (!GROUP_ID) {
             console.log('不在课程页面，跳过初始化');
             return;
         }
-        const recorderComponent = createRecorderComponent();
-        container.appendChild(recorderComponent);
         getAuthToken().then(authToken => {
+            if (signal?.aborted) return;
             Promise.all([
                 fetchTaskList(authToken),
                 fetchResourceList(authToken)
             ]).then(([tasks, resources]) => {
-                if (!container.isConnected || getGroupIdFromUrl() !== GROUP_ID) {
+                if (signal?.aborted || !container.isConnected || getGroupIdFromUrl() !== GROUP_ID) {
                     return;
                 }
                 console.log('任务数量:', tasks.length);
@@ -3482,14 +3561,18 @@
                     if (headerTitle) headerTitle.textContent = '当前课程任务';
                     if (headerDesc) headerDesc.textContent = '当前课程暂无任务';
                     showEmptyFallback();
+                    const recorderComponent = createRecorderComponent();
+                    container.appendChild(recorderComponent);
                 }
             }).catch(error => {
+                if (signal?.aborted) return;
                 showNotification('获取数据失败：' + error, {
                     type: 'error',
                     keywords: ['获取', '失败']
                 });
             });
         }).catch(error => {
+            if (signal?.aborted) return;
             showNotification('无法获取token，请确保已登录并且cookie中包含prd-access-token', {
                 type: 'error',
                 keywords: ['token', '登录', 'cookie']
@@ -3505,6 +3588,14 @@
                 return;
             }
             window.lastUrlChange = Date.now();
+            if (routeAbortController) {
+                routeAbortController.abort();
+                routeAbortController = null;
+            }
+            if (recorderAbortController) {
+                recorderAbortController.abort();
+                recorderAbortController = null;
+            }
             if (xiaoYaRecorder) {
                 xiaoYaRecorder.stop();
                 xiaoYaRecorder = null;
@@ -3514,11 +3605,20 @@
             if (oldContainer) oldContainer.remove();
             if (oldController) oldController.remove();
             lastGroupId = currentGroupId;
-            initTaskList();
+            routeAbortController = new AbortController();
+            initTaskList(routeAbortController.signal);
             if (currentGroupId === null) {
                 fetchUnfinishedTasks();
             }
         } else {
+            if (routeAbortController) {
+                routeAbortController.abort();
+                routeAbortController = null;
+            }
+            if (recorderAbortController) {
+                recorderAbortController.abort();
+                recorderAbortController = null;
+            }
             if (xiaoYaRecorder) {
                 xiaoYaRecorder.stop();
                 xiaoYaRecorder = null;
