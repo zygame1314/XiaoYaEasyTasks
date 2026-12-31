@@ -18,6 +18,7 @@
     'use strict';
     const domain = window.location.hostname;
     let xiaoYaRecorder = null;
+    let lastGroupId = undefined;
     function getGroupIdFromUrl() {
         const url = window.location.href;
         const match = url.match(/mycourse\/(\d+)/);
@@ -483,14 +484,7 @@
                         isFreedomMode = true;
                         toggleSwitch.parentElement.querySelector('span').style.backgroundColor = '#92400E';
                         toggleSwitch.parentElement.querySelector('span > span').style.transform = 'translateX(24px)';
-                        getAuthToken().then(authToken => {
-                            Promise.all([
-                                fetchTaskList(authToken),
-                                fetchResourceList(authToken)
-                            ]).then(([tasks, resources]) => {
-                                showTaskList(container, tasks, resources);
-                            });
-                        });
+                        showTaskList(container, tasks, resources);
                     },
                     () => {
                         this.checked = false;
@@ -500,14 +494,7 @@
                 isFreedomMode = false;
                 toggleSwitch.parentElement.querySelector('span').style.backgroundColor = '#D1D5DB';
                 toggleSwitch.parentElement.querySelector('span > span').style.transform = 'translateX(0)';
-                getAuthToken().then(authToken => {
-                    Promise.all([
-                        fetchTaskList(authToken),
-                        fetchResourceList(authToken)
-                    ]).then(([tasks, resources]) => {
-                        showTaskList(container, tasks, resources);
-                    });
-                });
+                showTaskList(container, tasks, resources);
             }
         });
         fragment.appendChild(freedomModeToggle);
@@ -1648,7 +1635,7 @@
                     <span style="margin-right: 8px">⏳</span>
                     正在提交...
                 `;
-                submitTasks(selectedTasks);
+                submitTasks(selectedTasks, resourceMap);
                 setTimeout(() => {
                     submitButton.style.opacity = '1';
                     submitButton.innerHTML = `
@@ -1872,7 +1859,7 @@
             `;
         }
     }
-    async function submitTasks(selectedTasks) {
+    async function submitTasks(selectedTasks, resourceMap) {
         const validTasks = selectedTasks.filter(task => task.dataset.nodeId && task.value);
         if (validTasks.length === 0) {
             showNotification('没有有效的任务可提交', { type: 'warning' });
@@ -1880,18 +1867,12 @@
         }
         try {
             const authToken = await getAuthToken();
-            const resources = await fetchResourceList(authToken);
-            const resourceMap = new Map();
-            resources.forEach(resource => {
-                if (resource.is_task) {
-                    resourceMap.set(resource.task_id, resource);
-                }
-            });
+            const taskResourceMap = resourceMap instanceof Map ? resourceMap : new Map();
             validTasks.forEach(async (taskElement) => {
                 const GROUP_ID = getGroupIdFromUrl();
                 const taskId = taskElement.value;
                 const nodeId = taskElement.dataset.nodeId;
-                const resource = resourceMap.get(taskId);
+                const resource = taskResourceMap.get(taskId);
                 if (!resource) {
                     showNotification(`未找到任务 ${taskId} 的资源信息`, { type: 'warning', keywords: ['未找到', '资源'] });
                     return;
@@ -2884,12 +2865,17 @@
                 }
             });
             const data = await response.json();
+            if (getGroupIdFromUrl() !== null) {
+                return;
+            }
             if (data.success) {
                 renderUnfinishedTasks(data.data);
             }
         } catch (error) {
             console.error('获取未完成任务失败:', error);
-            showEmptyFallback();
+            if (getGroupIdFromUrl() === null) {
+                showEmptyFallback();
+            }
         }
     }
     function getTaskWeight(endTime) {
@@ -2903,6 +2889,9 @@
     }
     function renderUnfinishedTasks(tasks) {
         const container = document.getElementById('unfinished-tasks');
+        if (!container) {
+            return;
+        }
         if (!tasks?.length) {
             showEmptyFallback();
             return;
@@ -3176,7 +3165,11 @@
         return `剩余 ${daysLeft} 天`;
     }
     function showEmptyFallback() {
-        document.getElementById('unfinished-tasks').innerHTML = `
+        const container = document.getElementById('unfinished-tasks');
+        if (!container) {
+            return;
+        }
+        container.innerHTML = `
             <div style="
                 background: linear-gradient(135deg, #ffffff 0%, #f0f9ff 100%);
                 border-radius: 24px;
@@ -3477,9 +3470,18 @@
                 fetchTaskList(authToken),
                 fetchResourceList(authToken)
             ]).then(([tasks, resources]) => {
+                if (!container.isConnected || getGroupIdFromUrl() !== GROUP_ID) {
+                    return;
+                }
                 console.log('任务数量:', tasks.length);
                 if (Array.isArray(tasks) && tasks.length > 0) {
                     showTaskList(container, tasks, resources);
+                } else {
+                    const headerTitle = container.querySelector('.section-header h2');
+                    const headerDesc = container.querySelector('.section-header p');
+                    if (headerTitle) headerTitle.textContent = '当前课程任务';
+                    if (headerDesc) headerDesc.textContent = '当前课程暂无任务';
+                    showEmptyFallback();
                 }
             }).catch(error => {
                 showNotification('获取数据失败：' + error, {
@@ -3497,11 +3499,12 @@
     }
     function onUrlChange() {
         if (location.href.includes('mycourse')) {
-            const now = Date.now();
-            if (now - (window.lastUrlChange || 0) < 500) {
+            const currentGroupId = getGroupIdFromUrl();
+            const existingContainer = document.getElementById('task-container');
+            if (currentGroupId === lastGroupId && existingContainer) {
                 return;
             }
-            window.lastUrlChange = now;
+            window.lastUrlChange = Date.now();
             if (xiaoYaRecorder) {
                 xiaoYaRecorder.stop();
                 xiaoYaRecorder = null;
@@ -3510,8 +3513,21 @@
             const oldController = document.getElementById('task-controller');
             if (oldContainer) oldContainer.remove();
             if (oldController) oldController.remove();
+            lastGroupId = currentGroupId;
             initTaskList();
-            fetchUnfinishedTasks();
+            if (currentGroupId === null) {
+                fetchUnfinishedTasks();
+            }
+        } else {
+            if (xiaoYaRecorder) {
+                xiaoYaRecorder.stop();
+                xiaoYaRecorder = null;
+            }
+            const oldContainer = document.getElementById('task-container');
+            const oldController = document.getElementById('task-controller');
+            if (oldContainer) oldContainer.remove();
+            if (oldController) oldController.remove();
+            lastGroupId = undefined;
         }
     }
     (function (history) {
