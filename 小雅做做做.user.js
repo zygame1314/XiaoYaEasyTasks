@@ -164,6 +164,49 @@
             return [];
         }
     }
+    function isValidPathSegment(segment) {
+        if (typeof segment !== 'string' || segment.length === 0) {
+            return false;
+        }
+        if (segment === '.' || segment === '..') {
+            return false;
+        }
+        return !/[\/\\\x00-\x1f\x7f]/.test(segment);
+    }
+    function buildCourseResourcePath(groupId, resourceId, nodeId) {
+        const groupSegment = String(groupId ?? '').trim();
+        const resourceSegment = resourceId ? String(resourceId).trim() : '_';
+        const nodeSegment = nodeId ? String(nodeId).trim() : '';
+        if (!isValidPathSegment(groupSegment) || !isValidPathSegment(resourceSegment)) {
+            return null;
+        }
+        if (nodeSegment && !isValidPathSegment(nodeSegment)) {
+            return null;
+        }
+        const encodedGroup = encodeURIComponent(groupSegment);
+        const encodedResource = encodeURIComponent(resourceSegment);
+        const encodedNode = nodeSegment ? encodeURIComponent(nodeSegment) : '';
+        return `/app/jx-web/mycourse/${encodedGroup}/resource/${encodedResource}/${encodedNode}`;
+    }
+    function createSvgIcon(width, height, shapes, options = {}) {
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(svgNS, 'svg');
+        svg.setAttribute('width', String(width));
+        svg.setAttribute('height', String(height));
+        svg.setAttribute('viewBox', options.viewBox || '0 0 24 24');
+        svg.setAttribute('fill', options.fill || 'none');
+        if (options.stroke !== undefined) {
+            svg.setAttribute('stroke', options.stroke);
+        }
+        shapes.forEach(({ tag, attrs }) => {
+            const el = document.createElementNS(svgNS, tag);
+            Object.entries(attrs).forEach(([key, value]) => {
+                el.setAttribute(key, String(value));
+            });
+            svg.appendChild(el);
+        });
+        return svg;
+    }
     let isFreedomMode = false;
     function createModal(title, message, onConfirm, onCancel) {
         const modal = document.createElement('div');
@@ -184,141 +227,173 @@
             padding: 20px;
         `;
         const content = document.createElement('div');
-        content.innerHTML = `
-            <style>
-                @keyframes modalShow {
-                    from { transform: scale(0.95); opacity: 0; }
-                    to { transform: scale(1); opacity: 1; }
-                }
-                @keyframes modalHide {
-                    from { transform: scale(1); opacity: 1; }
-                    to { transform: scale(0.95); opacity: 0; }
-                }
-                .modal-btn {
-                    padding: 10px 20px;
-                    border: none;
-                    border-radius: 12px;
-                    font-size: 14px;
-                    font-weight: 600;
-                    cursor: pointer;
-                    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-                    position: relative;
-                    overflow: hidden;
-                }
-                .modal-btn::after {
-                    content: '';
-                    position: absolute;
-                    top: 50%;
-                    left: 50%;
-                    width: 120%;
-                    height: 120%;
-                    background: radial-gradient(circle, rgba(255,255,255,0.3), transparent 70%);
-                    transform: translate(-50%, -50%) scale(0);
-                    opacity: 0;
-                    transition: transform 0.5s, opacity 0.3s;
-                }
-                .modal-btn:hover::after {
-                    transform: translate(-50%, -50%) scale(1);
-                    opacity: 1;
-                }
-                .modal-btn:active {
-                    transform: scale(0.98);
-                }
-            </style>
-            <div style="
-                background: linear-gradient(145deg, rgba(255,255,255,0.98), rgba(249,250,251,0.98));
-                border-radius: 20px;
-                min-width: 600px;
-                max-width: 90%;
-                padding: 28px;
-                box-shadow:
-                    0 20px 25px -5px rgba(0,0,0,0.1),
-                    0 10px 10px -5px rgba(0,0,0,0.04),
-                    inset 0 1px 0 rgba(255,255,255,0.8);
-                border: 1px solid rgba(255,255,255,0.5);
-                animation: modalShow 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+        const styleEl = document.createElement('style');
+        styleEl.textContent = `
+            @keyframes modalShow {
+                from { transform: scale(0.95); opacity: 0; }
+                to { transform: scale(1); opacity: 1; }
+            }
+            @keyframes modalHide {
+                from { transform: scale(1); opacity: 1; }
+                to { transform: scale(0.95); opacity: 0; }
+            }
+            .modal-btn {
+                padding: 10px 20px;
+                border: none;
+                border-radius: 12px;
+                font-size: 14px;
+                font-weight: 600;
+                cursor: pointer;
+                transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
                 position: relative;
                 overflow: hidden;
-            ">
-                <div style="
-                    position: absolute;
-                    top: 0;
-                    left: 0;
-                    right: 0;
-                    height: 4px;
-                    background: linear-gradient(90deg, #FEF3C7, #FDE68A);
-                    opacity: 0.8;
-                "></div>
-                <div style="
-                    margin-bottom: 20px;
-                    display: flex;
-                    align-items: center;
-                    gap: 16px;
-                ">
-                    <div style="
-                        width: 48px;
-                        height: 48px;
-                        border-radius: 16px;
-                        background: linear-gradient(145deg, #FEF3C7, #FDE68A);
-                        display: flex;
-                        align-items: center;
-                        justify-content: center;
-                        font-size: 24px;
-                        box-shadow:
-                            0 4px 12px rgba(251,191,36,0.2),
-                            inset 0 1px 0 rgba(255,255,255,0.6);
-                        transform-origin: center;
-                        animation: wiggle 1s ease-in-out infinite;
-                    ">⚠️</div>
-                    <h3 style="
-                        margin: 0;
-                        color: #92400E;
-                        font-size: 20px;
-                        font-weight: 600;
-                        text-shadow: 0 1px 0 rgba(255,255,255,0.8);
-                    ">${title}</h3>
-                </div>
-                <div style="
-                    color: #92400E;
-                    line-height: 1.7;
-                    margin-bottom: 28px;
-                    font-size: 15px;
-                    background: linear-gradient(145deg, rgba(254,243,199,0.5), rgba(253,230,138,0.5));
-                    padding: 20px;
-                    border-radius: 16px;
-                    border: 1px solid rgba(251,191,36,0.2);
-                    box-shadow: inset 0 2px 4px rgba(0,0,0,0.05);
-                ">${message}</div>
-                <div style="
-                    display: flex;
-                    justify-content: flex-end;
-                    gap: 16px;
-                ">
-                    <button class="modal-btn modal-cancel" style="
-                        background: #F3F4F6;
-                        color: #374151;
-                        box-shadow:
-                            0 2px 4px rgba(0,0,0,0.05),
-                            inset 0 1px 0 rgba(255,255,255,0.8);
-                    ">我再看看</button>
-                    <button class="modal-btn modal-confirm" style="
-                        background: linear-gradient(145deg, #DC2626, #B91C1C);
-                        color: white;
-                        box-shadow:
-                            0 4px 12px rgba(220,38,38,0.3),
-                            inset 0 1px 0 rgba(255,255,255,0.1);
-                    ">包开的</button>
-                </div>
-            </div>
+            }
+            .modal-btn::after {
+                content: '';
+                position: absolute;
+                top: 50%;
+                left: 50%;
+                width: 120%;
+                height: 120%;
+                background: radial-gradient(circle, rgba(255,255,255,0.3), transparent 70%);
+                transform: translate(-50%, -50%) scale(0);
+                opacity: 0;
+                transition: transform 0.5s, opacity 0.3s;
+            }
+            .modal-btn:hover::after {
+                transform: translate(-50%, -50%) scale(1);
+                opacity: 1;
+            }
+            .modal-btn:active {
+                transform: scale(0.98);
+            }
         `;
+        content.appendChild(styleEl);
+
+        const modalCard = document.createElement('div');
+        modalCard.style.cssText = `
+            background: linear-gradient(145deg, rgba(255,255,255,0.98), rgba(249,250,251,0.98));
+            border-radius: 20px;
+            min-width: 600px;
+            max-width: 90%;
+            padding: 28px;
+            box-shadow:
+                0 20px 25px -5px rgba(0,0,0,0.1),
+                0 10px 10px -5px rgba(0,0,0,0.04),
+                inset 0 1px 0 rgba(255,255,255,0.8);
+            border: 1px solid rgba(255,255,255,0.5);
+            animation: modalShow 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+            position: relative;
+            overflow: hidden;
+        `;
+
+        const topBar = document.createElement('div');
+        topBar.style.cssText = `
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: linear-gradient(90deg, #FEF3C7, #FDE68A);
+            opacity: 0.8;
+        `;
+        modalCard.appendChild(topBar);
+
+        const header = document.createElement('div');
+        header.style.cssText = `
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        `;
+        const iconBox = document.createElement('div');
+        iconBox.style.cssText = `
+            width: 48px;
+            height: 48px;
+            border-radius: 16px;
+            background: linear-gradient(145deg, #FEF3C7, #FDE68A);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            box-shadow:
+                0 4px 12px rgba(251,191,36,0.2),
+                inset 0 1px 0 rgba(255,255,255,0.6);
+            transform-origin: center;
+            animation: wiggle 1s ease-in-out infinite;
+        `;
+        iconBox.textContent = '⚠️';
+        const titleEl = document.createElement('h3');
+        titleEl.style.cssText = `
+            margin: 0;
+            color: #92400E;
+            font-size: 20px;
+            font-weight: 600;
+            text-shadow: 0 1px 0 rgba(255,255,255,0.8);
+        `;
+        titleEl.textContent = title ?? '';
+        header.appendChild(iconBox);
+        header.appendChild(titleEl);
+        modalCard.appendChild(header);
+
+        const messageEl = document.createElement('div');
+        messageEl.style.cssText = `
+            color: #92400E;
+            line-height: 1.7;
+            margin-bottom: 28px;
+            font-size: 15px;
+            background: linear-gradient(145deg, rgba(254,243,199,0.5), rgba(253,230,138,0.5));
+            padding: 20px;
+            border-radius: 16px;
+            border: 1px solid rgba(251,191,36,0.2);
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.05);
+        `;
+        if (message instanceof Node) {
+            messageEl.appendChild(message);
+        } else {
+            messageEl.textContent = message ?? '';
+        }
+        modalCard.appendChild(messageEl);
+
+        const actions = document.createElement('div');
+        actions.style.cssText = `
+            display: flex;
+            justify-content: flex-end;
+            gap: 16px;
+        `;
+        const cancelBtn = document.createElement('button');
+        cancelBtn.className = 'modal-btn modal-cancel';
+        cancelBtn.style.cssText = `
+            background: #F3F4F6;
+            color: #374151;
+            box-shadow:
+                0 2px 4px rgba(0,0,0,0.05),
+                inset 0 1px 0 rgba(255,255,255,0.8);
+        `;
+        cancelBtn.textContent = '我再看看';
+
+        const confirmBtn = document.createElement('button');
+        confirmBtn.className = 'modal-btn modal-confirm';
+        confirmBtn.style.cssText = `
+            background: linear-gradient(145deg, #DC2626, #B91C1C);
+            color: white;
+            box-shadow:
+                0 4px 12px rgba(220,38,38,0.3),
+                inset 0 1px 0 rgba(255,255,255,0.1);
+        `;
+        confirmBtn.textContent = '包开的';
+
+        actions.appendChild(cancelBtn);
+        actions.appendChild(confirmBtn);
+        modalCard.appendChild(actions);
+        content.appendChild(modalCard);
         modal.appendChild(content);
         document.body.appendChild(modal);
         requestAnimationFrame(() => {
             modal.style.opacity = '1';
         });
         const closeModal = () => {
-            const modalContent = content.firstElementChild;
-            modalContent.style.animation = 'modalHide 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards';
+            modalCard.style.animation = 'modalHide 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards';
             modal.style.opacity = '0';
             setTimeout(() => {
                 modal.remove();
@@ -330,14 +405,14 @@
                 onCancel?.();
             }
         });
-        content.querySelector('.modal-cancel').onclick = () => {
+        cancelBtn.addEventListener('click', () => {
             closeModal();
             onCancel?.();
-        };
-        content.querySelector('.modal-confirm').onclick = () => {
+        });
+        confirmBtn.addEventListener('click', () => {
             closeModal();
             onConfirm?.();
-        };
+        });
         return modal;
     }
     function showTaskList(container, tasks, resources) {
@@ -419,69 +494,91 @@
         const toggleSwitch = freedomModeToggle.querySelector('input[type="checkbox"]');
         toggleSwitch.addEventListener('change', function () {
             if (this.checked) {
+                const modalBody = document.createElement('div');
+                modalBody.style.fontSize = '15px';
+
+                const intro = document.createElement('div');
+                intro.style.marginBottom = '20px';
+                intro.textContent = '自由模式允许你快捷提交和补交部分作业。但请注意以下风险：';
+                modalBody.appendChild(intro);
+
+                const riskBox = document.createElement('div');
+                riskBox.style.cssText = `
+                    background: rgba(251,191,36,0.1);
+                    padding: 16px;
+                    border-radius: 12px;
+                    margin-bottom: 20px;
+                    border: 1px dashed rgba(251,191,36,0.3);
+                `;
+                const riskHeading = document.createElement('div');
+                riskHeading.style.marginBottom = '12px';
+                riskHeading.textContent = '❌ 盲目使用可能会出现以下情况：';
+                riskBox.appendChild(riskHeading);
+
+                [
+                    '• 上传了空作业被老师点名批斗 😅',
+                    '• 显示"已完成"但仍处于"正在答题"的量子叠加态 😢',
+                    '• 被系统标记为异常行为，账号被小雅制裁 💀',
+                    '• 作业造假导致平时分太低，期末在天台凌乱 😭',
+                    '• 老师发现异常:"为什么2秒看完2小时的视频?" 🤔',
+                    '• 提前完成后发现后续无法再次提交 😱'
+                ].forEach(itemText => {
+                    const item = document.createElement('div');
+                    item.style.paddingLeft = '20px';
+                    item.style.marginBottom = '8px';
+                    item.textContent = itemText;
+                    riskBox.appendChild(item);
+                });
+                modalBody.appendChild(riskBox);
+
+                const adviceBox = document.createElement('div');
+                adviceBox.style.cssText = `
+                    background: rgba(16,185,129,0.1);
+                    padding: 16px;
+                    border-radius: 12px;
+                    margin-bottom: 20px;
+                    border: 1px dashed rgba(16,185,129,0.3);
+                `;
+                const adviceHeading = document.createElement('div');
+                adviceHeading.style.marginBottom = '12px';
+                adviceHeading.textContent = '✅ 建议使用场景：';
+                adviceBox.appendChild(adviceHeading);
+
+                [
+                    '• 补交错过的自主观看任务',
+                    '• 完成一些不计分也没人管的水课作业'
+                ].forEach(itemText => {
+                    const item = document.createElement('div');
+                    item.style.paddingLeft = '20px';
+                    item.style.marginBottom = '8px';
+                    item.textContent = itemText;
+                    adviceBox.appendChild(item);
+                });
+
+                const adviceNote = document.createElement('div');
+                adviceNote.style.cssText = `
+                    padding-left: 20px;
+                    margin-top: 12px;
+                    color: #059669;
+                    font-size: 13px;
+                    font-weight: bold;
+                `;
+                adviceNote.textContent = '⚠️ 注意：对于已截止的作业，需要老师开启"允许补交"才能提交';
+                adviceBox.appendChild(adviceNote);
+                modalBody.appendChild(adviceBox);
+
+                const confirmPrompt = document.createElement('div');
+                confirmPrompt.style.cssText = `
+                    text-align: center;
+                    color: #92400E;
+                    font-weight: bold;
+                `;
+                confirmPrompt.textContent = '确认要开启自由模式吗？';
+                modalBody.appendChild(confirmPrompt);
+
                 createModal(
                     '开启自由模式 🎭',
-                    `<div style="font-size: 15px;">
-                        <div style="margin-bottom: 20px;">
-                            自由模式允许你快捷提交和补交部分作业。但请注意以下风险：
-                        </div>
-                        <div style="
-                            background: rgba(251,191,36,0.1);
-                            padding: 16px;
-                            border-radius: 12px;
-                            margin-bottom: 20px;
-                            border: 1px dashed rgba(251,191,36,0.3);
-                        ">
-                            <div style="margin-bottom: 12px;">❌ 盲目使用可能会出现以下情况：</div>
-                            <div style="padding-left: 20px; margin-bottom: 8px;">
-                                • 上传了空作业被老师点名批斗 😅
-                            </div>
-                            <div style="padding-left: 20px; margin-bottom: 8px;">
-                                • 显示"已完成"但仍处于"正在答题"的量子叠加态 😢
-                            </div>
-                            <div style="padding-left: 20px; margin-bottom: 8px;">
-                                • 被系统标记为异常行为，账号被小雅制裁 💀
-                            </div>
-                            <div style="padding-left: 20px; margin-bottom: 8px;">
-                                • 作业造假导致平时分太低，期末在天台凌乱 😭
-                            </div>
-                            <div style="padding-left: 20px; margin-bottom: 8px;">
-                                • 老师发现异常:"为什么2秒看完2小时的视频?" 🤔
-                            </div>
-                            <div style="padding-left: 20px; margin-bottom: 8px;">
-                                • 提前完成后发现后续无法再次提交 😱
-                            </div>
-                        </div>
-                        <div style="
-                            background: rgba(16,185,129,0.1);
-                            padding: 16px;
-                            border-radius: 12px;
-                            margin-bottom: 20px;
-                            border: 1px dashed rgba(16,185,129,0.3);
-                        ">
-                            <div style="margin-bottom: 12px;">✅ 建议使用场景：</div>
-                            <div style="padding-left: 20px; margin-bottom: 8px;">
-                                • 补交错过的自主观看任务
-                            </div>
-                            <div style="padding-left: 20px; margin-bottom: 8px;">
-                                • 完成一些不计分也没人管的水课作业
-                            </div>
-                            <div style="
-                                padding-left: 20px;
-                                margin-top: 12px;
-                                color: #059669;
-                                font-size: 13px;
-                                font-weight: bold;
-                            ">
-                                ⚠️ 注意：对于已截止的作业，需要老师开启"允许补交"才能提交
-                            </div>
-                        </div>
-                        <div style="
-                            text-align: center;
-                            color: #92400E;
-                            font-weight: bold;
-                        ">确认要开启自由模式吗？</div>
-                    </div>`,
+                    modalBody,
                     () => {
                         isFreedomMode = true;
                         toggleSwitch.parentElement.querySelector('span').style.backgroundColor = '#92400E';
@@ -1763,21 +1860,20 @@
             return isOverdue ? statusStyles.overdue : statusStyles.ongoing;
         };
         const statusStyle = getStatusStyle();
-        const status = `
-            <span style="
-                display: inline-flex;
-                align-items: center;
-                padding: 4px 8px;
-                border-radius: 6px;
-                font-size: 12px;
-                font-weight: 600;
-                color: ${statusStyle.color};
-                background: ${statusStyle.bg};
-                border: 1px solid ${statusStyle.border};
-            ">
-                ${task.finish === 2 ? '✓ 已完成' : (isOverdue ? '⚠️ 已截止' : '⏳ 进行中')}
-            </span>
+        const statusBadge = document.createElement('span');
+        statusBadge.style.cssText = `
+            display: inline-flex;
+            align-items: center;
+            padding: 4px 8px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            color: ${statusStyle.color};
+            background: ${statusStyle.bg};
+            border: 1px solid ${statusStyle.border};
         `;
+        statusBadge.textContent = task.finish === 2 ? '✓ 已完成' : (isOverdue ? '⚠️ 已截止' : '⏳ 进行中');
+
         const taskTypeText = {
             1: '自主观看',
             2: '作业',
@@ -1785,62 +1881,83 @@
             4: '测验',
             5: '问卷',
             6: '讨论'
-        }[task.task_type];
-        taskInfo.innerHTML = `
-            <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: flex-start">
-                <div style="font-size: 16px; font-weight: 600; color: #1a1a1a; flex: 1; padding-right: 12px">
-                    ${resourceInfo ? resourceInfo.name : '未知作业名称'}
-                </div>
-                <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0">
-                    ${isFreedomMode && !enableCheckbox ? `
-                        <div style="
-                            padding: 4px 8px;
-                            background: linear-gradient(145deg, #fecacA, #fca5a5);
-                            color: #991b1b;
-                            border-radius: 6px;
-                            font-size: 12px;
-                            font-weight: 600;
-                            white-space: nowrap;
-                        ">高风险操作</div>
-                    ` : ''}
-                    ${status}
-                </div>
-            </div>
-            <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px">
-                <span style="display: inline-flex; align-items: center; color: #666">
-                    <span style="margin-right: 6px; opacity: 0.7">📝</span>
-                    ${taskTypeText}
-                </span>
-                <span style="display: inline-flex; align-items: center; color: #666">
-                    <span style="margin-right: 6px; opacity: 0.7">⏰</span>
-                    ${new Date(task.start_time).toLocaleString('zh-CN', {
+        }[task.task_type] || '';
+
+        const headerRow = document.createElement('div');
+        headerRow.style.cssText = 'margin-bottom: 12px; display: flex; justify-content: space-between; align-items: flex-start';
+
+        const taskNameEl = document.createElement('div');
+        taskNameEl.style.cssText = 'font-size: 16px; font-weight: 600; color: #1a1a1a; flex: 1; padding-right: 12px';
+        taskNameEl.textContent = resourceInfo ? (resourceInfo.name ?? '未知作业名称') : '未知作业名称';
+
+        const badgesContainer = document.createElement('div');
+        badgesContainer.style.cssText = 'display: flex; align-items: center; gap: 8px; flex-shrink: 0';
+        if (isFreedomMode && !enableCheckbox) {
+            const riskBadge = document.createElement('div');
+            riskBadge.style.cssText = `
+                padding: 4px 8px;
+                background: linear-gradient(145deg, #fecacA, #fca5a5);
+                color: #991b1b;
+                border-radius: 6px;
+                font-size: 12px;
+                font-weight: 600;
+                white-space: nowrap;
+            `;
+            riskBadge.textContent = '高风险操作';
+            badgesContainer.appendChild(riskBadge);
+        }
+        badgesContainer.appendChild(statusBadge);
+        headerRow.appendChild(taskNameEl);
+        headerRow.appendChild(badgesContainer);
+        taskInfo.appendChild(headerRow);
+
+        const metaRow = document.createElement('div');
+        metaRow.style.cssText = 'display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px';
+
+        const createMetaItem = (iconText, labelText) => {
+            const item = document.createElement('span');
+            item.style.cssText = 'display: inline-flex; align-items: center; color: #666';
+            const iconSpan = document.createElement('span');
+            iconSpan.style.cssText = 'margin-right: 6px; opacity: 0.7';
+            iconSpan.textContent = iconText;
+            item.appendChild(iconSpan);
+            item.appendChild(document.createTextNode(labelText));
+            return item;
+        };
+
+        const dateFormatOptions = {
             month: 'short',
             day: 'numeric',
             hour: '2-digit',
             minute: '2-digit'
-        })}
-                </span>
-                <span style="display: inline-flex; align-items: center; color: #666">
-                    <span style="margin-right: 6px; opacity: 0.7">🔚</span>
-                    ${new Date(task.end_time).toLocaleString('zh-CN', {
-            month: 'short',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit'
-        })}
-                </span>
-            </div>
-            ${task.finish_time ?
-                `<div style="font-size: 13px; color: #10B981; margin-top: 8px; display: flex; align-items: center">
-                    <span style="margin-right: 6px">✅</span>
-                    完成于: ${new Date(task.finish_time).toLocaleString('zh-CN')}
-                </div>` : ''}
-            ${task.task_type === 2 || task.task_type === 3 || task.task_type === 4 || task.task_type === 5 || task.task_type === 6 ?
-                `<div style="color: #EF4444; font-size: 13px; margin-top: 8px; display: flex; align-items: center">
-                    <span style="margin-right: 6px">⚠️</span>
-                    需要手动完成
-                </div>` : ''}
-        `;
+        };
+        metaRow.appendChild(createMetaItem('📝', taskTypeText));
+        metaRow.appendChild(createMetaItem('⏰', new Date(task.start_time).toLocaleString('zh-CN', dateFormatOptions)));
+        metaRow.appendChild(createMetaItem('🔚', new Date(task.end_time).toLocaleString('zh-CN', dateFormatOptions)));
+        taskInfo.appendChild(metaRow);
+
+        if (task.finish_time) {
+            const finishRow = document.createElement('div');
+            finishRow.style.cssText = 'font-size: 13px; color: #10B981; margin-top: 8px; display: flex; align-items: center';
+            const finishIcon = document.createElement('span');
+            finishIcon.style.marginRight = '6px';
+            finishIcon.textContent = '✅';
+            finishRow.appendChild(finishIcon);
+            finishRow.appendChild(document.createTextNode(`完成于: ${new Date(task.finish_time).toLocaleString('zh-CN')}`));
+            taskInfo.appendChild(finishRow);
+        }
+
+        if (task.task_type === 2 || task.task_type === 3 || task.task_type === 4 || task.task_type === 5 || task.task_type === 6) {
+            const manualRow = document.createElement('div');
+            manualRow.style.cssText = 'color: #EF4444; font-size: 13px; margin-top: 8px; display: flex; align-items: center';
+            const manualIcon = document.createElement('span');
+            manualIcon.style.marginRight = '6px';
+            manualIcon.textContent = '⚠️';
+            manualRow.appendChild(manualIcon);
+            manualRow.appendChild(document.createTextNode('需要手动完成'));
+            taskInfo.appendChild(manualRow);
+        }
+
         checkboxWrapper.appendChild(checkbox);
         taskItem.appendChild(checkboxWrapper);
         taskItem.appendChild(taskInfo);
@@ -1850,24 +1967,28 @@
         const threeDaysFromNow = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
         if (deadline <= threeDaysFromNow && deadline > now && task.finish !== 2) {
             const daysLeft = Math.ceil((deadline - now) / (1000 * 60 * 60 * 24));
-            taskInfo.innerHTML += `
-                <div style="
-                    display: flex;
-                    align-items: center;
-                    gap: 6px;
-                    background: rgba(239,68,68,0.1);
-                    color: #dc2626;
-                    font-size: 13px;
-                    font-weight: bold;
-                    margin-top: 8px;
-                    padding: 6px 10px;
-                    border-radius: 6px;
-                    border: 1px solid rgba(239,68,68,0.2);
-                ">
-                    <span style="font-size: 16px">❗</span>
-                    <span>还剩 ${daysLeft} 天截止</span>
-                </div>
+            const deadlineNotice = document.createElement('div');
+            deadlineNotice.style.cssText = `
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                background: rgba(239,68,68,0.1);
+                color: #dc2626;
+                font-size: 13px;
+                font-weight: bold;
+                margin-top: 8px;
+                padding: 6px 10px;
+                border-radius: 6px;
+                border: 1px solid rgba(239,68,68,0.2);
             `;
+            const noticeIcon = document.createElement('span');
+            noticeIcon.style.fontSize = '16px';
+            noticeIcon.textContent = '❗';
+            const noticeText = document.createElement('span');
+            noticeText.textContent = `还剩 ${daysLeft} 天截止`;
+            deadlineNotice.appendChild(noticeIcon);
+            deadlineNotice.appendChild(noticeText);
+            taskInfo.appendChild(deadlineNotice);
         }
     }
     async function submitTasks(selectedTasks, resourceMap) {
@@ -1975,24 +2096,12 @@
             info: '#f472b6'
         };
         const highlightColor = highlightColors[type] || highlightColors.info;
-        const highlightStyle = `
-            color: ${highlightColor};
-            font-weight: bold;
-            border-bottom: 2px solid ${highlightColor}50;
-            transition: all 0.3s ease;
-            border-radius: 3px;
-        `;
-        const highlightedMessage = keywords.reduce((msg, keyword) => {
-            if (keyword && keyword.trim()) {
-                const safeKeyword = escapeRegExp(keyword.trim());
-                const regex = new RegExp(safeKeyword, 'g');
-                return msg.replace(regex, `<span style="${highlightStyle}"
-                onmouseover="this.style.backgroundColor='${highlightColor}15'; this.style.borderBottomColor='${highlightColor}'"
-                onmouseout="this.style.backgroundColor='transparent'; this.style.borderBottomColor='${highlightColor}50'"
-            >${keyword}</span>`);
-            }
-            return msg;
-        }, message);
+        const messageText = String(message ?? '');
+        const validKeywords = Array.from(new Set(
+            (Array.isArray(keywords) ? keywords : [])
+                .filter(keyword => typeof keyword === 'string' && keyword.trim().length > 0)
+                .map(keyword => keyword.trim())
+        )).sort((a, b) => b.length - a.length);
         const notification = document.createElement('div');
         notification.style.position = 'relative';
         notification.style.marginBottom = '10px';
@@ -2045,7 +2154,38 @@
         icon.textContent = currentType.icon;
         icon.style.filter = 'saturate(1.2)';
         const messageContainer = document.createElement('div');
-        messageContainer.innerHTML = highlightedMessage;
+        if (validKeywords.length === 0) {
+            messageContainer.textContent = messageText;
+        } else {
+            const pattern = new RegExp(`(${validKeywords.map(escapeRegExp).join('|')})`, 'g');
+            let lastIndex = 0;
+            let match;
+            while ((match = pattern.exec(messageText)) !== null) {
+                if (match.index > lastIndex) {
+                    messageContainer.appendChild(document.createTextNode(messageText.slice(lastIndex, match.index)));
+                }
+                const highlightSpan = document.createElement('span');
+                highlightSpan.textContent = match[0];
+                highlightSpan.style.color = highlightColor;
+                highlightSpan.style.fontWeight = 'bold';
+                highlightSpan.style.borderBottom = `2px solid ${highlightColor}50`;
+                highlightSpan.style.transition = 'all 0.3s ease';
+                highlightSpan.style.borderRadius = '3px';
+                highlightSpan.addEventListener('mouseover', () => {
+                    highlightSpan.style.backgroundColor = `${highlightColor}15`;
+                    highlightSpan.style.borderBottomColor = highlightColor;
+                });
+                highlightSpan.addEventListener('mouseout', () => {
+                    highlightSpan.style.backgroundColor = 'transparent';
+                    highlightSpan.style.borderBottomColor = `${highlightColor}50`;
+                });
+                messageContainer.appendChild(highlightSpan);
+                lastIndex = pattern.lastIndex;
+            }
+            if (lastIndex < messageText.length) {
+                messageContainer.appendChild(document.createTextNode(messageText.slice(lastIndex)));
+            }
+        }
         messageContainer.style.flex = '1';
         messageContainer.style.fontWeight = 'bold';
         const closeBtn = document.createElement('span');
@@ -2963,179 +3103,255 @@
             return weightB - weightA;
         });
         const groupedTasks = sortedTasks.reduce((acc, task) => {
-            if (!acc[task.group_name]) {
-                acc[task.group_name] = [];
+            const courseKey = task.group_name ?? '';
+            if (!acc.has(courseKey)) {
+                acc.set(courseKey, []);
             }
-            acc[task.group_name].push(task);
+            acc.get(courseKey).push(task);
             return acc;
-        }, {});
-        container.innerHTML = Object.entries(groupedTasks).map(([courseName, tasks]) => `
-            <div class="course-tasks" style="
+        }, new Map());
+
+        const fragment = document.createDocumentFragment();
+        groupedTasks.forEach((courseTasks, courseName) => {
+            const courseEl = document.createElement('div');
+            courseEl.className = 'course-tasks';
+            courseEl.style.cssText = `
                 background: white;
                 border-radius: 16px;
                 padding: 20px;
                 box-shadow: 0 4px 12px rgba(0,0,0,0.05);
                 border: 1px solid #e5e7eb;
                 transition: all 0.2s ease;
-            ">
-                <div class="course-header" style="
+            `;
+
+            const header = document.createElement('div');
+            header.className = 'course-header';
+            header.style.cssText = `
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                margin-bottom: 20px;
+                padding-bottom: 12px;
+                border-bottom: 1px solid #f3f4f6;
+                cursor: pointer;
+            `;
+
+            const courseTitle = document.createElement('h3');
+            courseTitle.style.cssText = `
+                font-size: 18px;
+                color: #1f2937;
+                margin: 0;
+                font-weight: 600;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+            `;
+            const courseIcon = document.createElement('span');
+            courseIcon.className = 'course-icon';
+            courseIcon.style.cssText = `
+                background: #eef2ff;
+                color: #4f46e5;
+                width: 32px;
+                height: 32px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                border-radius: 8px;
+                font-size: 16px;
+            `;
+            courseIcon.textContent = '📑';
+            const courseNameSpan = document.createElement('span');
+            courseNameSpan.textContent = courseName;
+            courseTitle.appendChild(courseIcon);
+            courseTitle.appendChild(courseNameSpan);
+
+            const headerRight = document.createElement('div');
+            headerRight.style.cssText = 'display: flex; align-items: center; gap: 12px;';
+
+            const countBadge = document.createElement('span');
+            countBadge.style.cssText = `
+                background: #eef2ff;
+                color: #4f46e5;
+                padding: 6px 12px;
+                border-radius: 20px;
+                font-size: 13px;
+                font-weight: 500;
+                display: flex;
+                align-items: center;
+                gap: 4px;
+            `;
+            countBadge.appendChild(createSvgIcon(16, 16, [{
+                tag: 'path',
+                attrs: {
+                    'stroke-linecap': 'round',
+                    'stroke-linejoin': 'round',
+                    'stroke-width': '2',
+                    d: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2'
+                }
+            }], { stroke: 'currentColor' }));
+            countBadge.appendChild(document.createTextNode(`${courseTasks.length} 个待完成`));
+
+            const expandIcon = document.createElement('div');
+            expandIcon.className = 'expand-icon';
+            expandIcon.style.cssText = `
+                width: 24px;
+                height: 24px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                border-radius: 50%;
+                background: #f3f4f6;
+                transition: transform 0.3s ease;
+            `;
+            const expandSvg = createSvgIcon(16, 16, [{
+                tag: 'path',
+                attrs: {
+                    'stroke-linecap': 'round',
+                    'stroke-linejoin': 'round',
+                    'stroke-width': '2',
+                    d: 'M19 9l-7 7-7-7'
+                }
+            }], { stroke: 'currentColor' });
+            expandIcon.appendChild(expandSvg);
+
+            headerRight.appendChild(countBadge);
+            headerRight.appendChild(expandIcon);
+            header.appendChild(courseTitle);
+            header.appendChild(headerRight);
+            courseEl.appendChild(header);
+
+            const taskList = document.createElement('div');
+            taskList.className = 'task-list';
+            taskList.style.cssText = `
+                display: grid;
+                gap: 12px;
+                overflow-x: hidden;
+                transition: max-height 0.3s ease;
+                max-height: 1000px;
+            `;
+
+            courseTasks.forEach(task => {
+                const taskItem = document.createElement('div');
+                taskItem.className = 'task-item';
+                taskItem.style.cssText = `
                     display: flex;
-                    justify-content: space-between;
                     align-items: center;
-                    margin-bottom: 20px;
-                    padding-bottom: 12px;
-                    border-bottom: 1px solid #f3f4f6;
+                    gap: 16px;
+                    padding: 16px;
+                    background: #f9fafb;
+                    border-radius: 12px;
+                    transition: all 0.2s;
                     cursor: pointer;
-                ">
-                    <h3 style="
-                        font-size: 18px;
-                        color: #1f2937;
-                        margin: 0;
-                        font-weight: 600;
-                        display: flex;
-                        align-items: center;
-                        gap: 8px;
-                    ">
-                        <span class="course-icon" style="
-                            background: #eef2ff;
-                            color: #4f46e5;
-                            width: 32px;
-                            height: 32px;
-                            display: flex;
-                            align-items: center;
-                            justify-content: center;
-                            border-radius: 8px;
-                            font-size: 16px;
-                        ">📑</span>
-                        ${courseName}
-                    </h3>
-                    <div style="display: flex; align-items: center; gap: 12px;">
-                        <span style="
-                            background: #eef2ff;
-                            color: #4f46e5;
-                            padding: 6px 12px;
-                            border-radius: 20px;
-                            font-size: 13px;
-                            font-weight: 500;
-                            display: flex;
-                            align-items: center;
-                            gap: 4px;
-                        ">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
-                            </svg>
-                            ${tasks.length} 个待完成
-                        </span>
-                        <div class="expand-icon" style="
-                            width: 24px;
-                            height: 24px;
-                            display: flex;
-                            align-items: center;
-                            justify-content: center;
-                            border-radius: 50%;
-                            background: #f3f4f6;
-                            transition: transform 0.3s ease;
-                        ">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
-                            </svg>
-                        </div>
-                    </div>
-                </div>
-                <div class="task-list" style="
-                    display: grid;
-                    gap: 12px;
-                    overflow-x: hidden;
-                    transition: max-height 0.3s ease;
-                    max-height: 1000px;
-                ">
-                    ${tasks.map(task => `
-                        <div class="task-item"
-                            style="
-                                display: flex;
-                                align-items: center;
-                                gap: 16px;
-                                padding: 16px;
-                                background: #f9fafb;
-                                border-radius: 12px;
-                                transition: all 0.2s;
-                                cursor: pointer;
-                                border: 1px solid transparent;
-                            "
-                            onmouseenter="this.style.background='white'; this.style.borderColor='#e5e7eb'"
-                            onmouseleave="this.style.background='#f9fafb'; this.style.borderColor='transparent'"
-                            onclick="window.location.href='/app/jx-web/mycourse/${task.group_id}/resource/${task.resource_id || '_'}/${task.node_id || ''}'"
-                        >
-                            <div style="
-                                width: 40px;
-                                height: 40px;
-                                border-radius: 10px;
-                                background: ${getTaskTypeColor(task.task_type)};
-                                display: flex;
-                                align-items: center;
-                                justify-content: center;
-                                color: white;
-                                font-size: 18px;
-                                box-shadow: 0 2px 8px ${getTaskTypeColor(task.task_type)}40;
-                            ">${getTaskTypeIcon(task.task_type)}</div>
-                            <div style="flex: 1">
-                                <div style="
-                                    font-size: 15px;
-                                    font-weight: 600;
-                                    color: #374151;
-                                    margin-bottom: 6px;
-                                    display: flex;
-                                    align-items: center;
-                                    justify-content: space-between;
-                                    gap: 8px;
-                                ">
-                                    ${task.name}
-                                    <span style="
-                                        font-size: 12px;
-                                        padding: 2px 8px;
-                                        white-space: nowrap;
-                                        border-radius: 4px;
-                                        background: ${getTaskUrgencyBg(task.end_time)};
-                                        color: ${getTaskUrgencyColor(task.end_time)};
-                                    ">${getTaskUrgencyText(task.end_time)}</span>
-                                </div>
-                                <div style="
-                                    font-size: 13px;
-                                    color: #6b7280;
-                                    display: flex;
-                                    align-items: center;
-                                    gap: 4px;
-                                ">
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                                        <circle cx="12" cy="12" r="10" stroke-width="2"/>
-                                        <path stroke-linecap="round" d="M12 6v6l4 2"/>
-                                    </svg>
-                                    截止时间: ${new Date(task.end_time).toLocaleString('zh-CN')}
-                                </div>
-                            </div>
-                            <div style="
-                                width: 32px;
-                                height: 32px;
-                                display: flex;
-                                align-items: center;
-                                justify-content: center;
-                                border-radius: 8px;
-                                background: #f3f4f6;
-                                color: #9ca3af;
-                            ">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
-                                </svg>
-                            </div>
-                        </div>
-                    `).join('')}
-                </div>
-            </div>
-        `).join('');
-        container.querySelectorAll('.course-tasks').forEach(courseEl => {
-            const header = courseEl.querySelector('.course-header');
-            const taskList = courseEl.querySelector('.task-list');
-            const expandIcon = courseEl.querySelector('.expand-icon');
+                    border: 1px solid transparent;
+                `;
+                taskItem.addEventListener('mouseenter', () => {
+                    taskItem.style.background = 'white';
+                    taskItem.style.borderColor = '#e5e7eb';
+                });
+                taskItem.addEventListener('mouseleave', () => {
+                    taskItem.style.background = '#f9fafb';
+                    taskItem.style.borderColor = 'transparent';
+                });
+                taskItem.addEventListener('click', () => {
+                    const targetPath = buildCourseResourcePath(task.group_id, task.resource_id, task.node_id);
+                    if (targetPath) {
+                        window.location.href = targetPath;
+                    } else {
+                        console.warn('无效的任务导航参数，已阻止跳转');
+                    }
+                });
+
+                const taskTypeColor = getTaskTypeColor(task.task_type);
+                const typeIconBox = document.createElement('div');
+                typeIconBox.style.cssText = `
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 10px;
+                    background: ${taskTypeColor};
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    color: white;
+                    font-size: 18px;
+                    box-shadow: 0 2px 8px ${taskTypeColor}40;
+                `;
+                typeIconBox.textContent = getTaskTypeIcon(task.task_type);
+
+                const taskBody = document.createElement('div');
+                taskBody.style.flex = '1';
+
+                const taskHeader = document.createElement('div');
+                taskHeader.style.cssText = `
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: #374151;
+                    margin-bottom: 6px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 8px;
+                `;
+                const taskTitleText = document.createElement('span');
+                taskTitleText.textContent = task.name ?? '';
+                const urgencyBadge = document.createElement('span');
+                urgencyBadge.style.cssText = `
+                    font-size: 12px;
+                    padding: 2px 8px;
+                    white-space: nowrap;
+                    border-radius: 4px;
+                    background: ${getTaskUrgencyBg(task.end_time)};
+                    color: ${getTaskUrgencyColor(task.end_time)};
+                `;
+                urgencyBadge.textContent = getTaskUrgencyText(task.end_time);
+                taskHeader.appendChild(taskTitleText);
+                taskHeader.appendChild(urgencyBadge);
+
+                const deadlineRow = document.createElement('div');
+                deadlineRow.style.cssText = `
+                    font-size: 13px;
+                    color: #6b7280;
+                    display: flex;
+                    align-items: center;
+                    gap: 4px;
+                `;
+                deadlineRow.appendChild(createSvgIcon(14, 14, [
+                    { tag: 'circle', attrs: { cx: '12', cy: '12', r: '10', 'stroke-width': '2' } },
+                    { tag: 'path', attrs: { 'stroke-linecap': 'round', d: 'M12 6v6l4 2' } }
+                ], { stroke: 'currentColor' }));
+                deadlineRow.appendChild(document.createTextNode(`截止时间: ${new Date(task.end_time).toLocaleString('zh-CN')}`));
+
+                taskBody.appendChild(taskHeader);
+                taskBody.appendChild(deadlineRow);
+
+                const arrowBox = document.createElement('div');
+                arrowBox.style.cssText = `
+                    width: 32px;
+                    height: 32px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    border-radius: 8px;
+                    background: #f3f4f6;
+                    color: #9ca3af;
+                `;
+                arrowBox.appendChild(createSvgIcon(16, 16, [{
+                    tag: 'path',
+                    attrs: {
+                        'stroke-linecap': 'round',
+                        'stroke-linejoin': 'round',
+                        'stroke-width': '2',
+                        d: 'M9 5l7 7-7 7'
+                    }
+                }], { stroke: 'currentColor' }));
+
+                taskItem.appendChild(typeIconBox);
+                taskItem.appendChild(taskBody);
+                taskItem.appendChild(arrowBox);
+                taskList.appendChild(taskItem);
+            });
+
+            courseEl.appendChild(taskList);
+
             let isExpanded = true;
             let isAnimating = false;
             header.addEventListener('click', () => {
@@ -3165,13 +3381,16 @@
             });
             header.addEventListener('mouseenter', () => {
                 expandIcon.style.background = '#eef2ff';
-                expandIcon.querySelector('svg').style.stroke = '#4f46e5';
+                expandSvg.style.stroke = '#4f46e5';
             });
             header.addEventListener('mouseleave', () => {
                 expandIcon.style.background = '#f3f4f6';
-                expandIcon.querySelector('svg').style.stroke = 'currentColor';
+                expandSvg.style.stroke = 'currentColor';
             });
+
+            fragment.appendChild(courseEl);
         });
+        container.replaceChildren(fragment);
     }
     function getTaskTypeColor(type) {
         const colors = {
@@ -3230,59 +3449,80 @@
         if (!container) {
             return;
         }
-        container.innerHTML = `
-            <div style="
-                background: linear-gradient(135deg, #ffffff 0%, #f0f9ff 100%);
-                border-radius: 24px;
-                padding: 48px 24px;
-                text-align: center;
-                box-shadow: 0 4px 24px rgba(59, 130, 246, 0.08);
-                border: 1px solid #e5e7eb;
-                max-width: 480px;
-                margin: 40px auto;
-                transition: all 0.3s ease;
-            "
-            onmouseenter="this.style.transform='translateY(-4px)'; this.style.boxShadow='0 8px 32px rgba(59, 130, 246, 0.12)'"
-            onmouseleave="this.style.transform='none'; this.style.boxShadow='0 4px 24px rgba(59, 130, 246, 0.08)'"
-            >
-                <div style="
-                    width: 160px;
-                    height: 160px;
-                    margin: 0 auto 24px;
-                    background: linear-gradient(135deg, #93c5fd 0%, #60a5fa 100%);
-                    border-radius: 50%;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    animation: float 3s ease-in-out infinite;
-                ">
-                    <svg width="80" height="80" viewBox="0 0 24 24" fill="white">
-                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
-                    </svg>
-                </div>
-                <h3 style="
-                    font-size: 24px;
-                    font-weight: 700;
-                    background: linear-gradient(135deg, #3b82f6 0%, #60a5fa 100%);
-                    -webkit-background-clip: text;
-                    -webkit-text-fill-color: transparent;
-                    margin: 0 0 12px;
-                ">太棒了！任务全部完成</h3>
-                <p style="
-                    font-size: 16px;
-                    color: #6b7280;
-                    margin: 0;
-                    line-height: 1.6;
-                ">你已经完成了所有学习任务，好好放松一下吧！ ✨</p>
-                <style>
-                    @keyframes float {
-                        0% { transform: translateY(0px); }
-                        50% { transform: translateY(-10px); }
-                        100% { transform: translateY(0px); }
-                    }
-                </style>
-            </div>
+        const card = document.createElement('div');
+        card.style.cssText = `
+            background: linear-gradient(135deg, #ffffff 0%, #f0f9ff 100%);
+            border-radius: 24px;
+            padding: 48px 24px;
+            text-align: center;
+            box-shadow: 0 4px 24px rgba(59, 130, 246, 0.08);
+            border: 1px solid #e5e7eb;
+            max-width: 480px;
+            margin: 40px auto;
+            transition: all 0.3s ease;
         `;
+        card.addEventListener('mouseenter', () => {
+            card.style.transform = 'translateY(-4px)';
+            card.style.boxShadow = '0 8px 32px rgba(59, 130, 246, 0.12)';
+        });
+        card.addEventListener('mouseleave', () => {
+            card.style.transform = 'none';
+            card.style.boxShadow = '0 4px 24px rgba(59, 130, 246, 0.08)';
+        });
+
+        const iconCircle = document.createElement('div');
+        iconCircle.style.cssText = `
+            width: 160px;
+            height: 160px;
+            margin: 0 auto 24px;
+            background: linear-gradient(135deg, #93c5fd 0%, #60a5fa 100%);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            animation: float 3s ease-in-out infinite;
+        `;
+        iconCircle.appendChild(createSvgIcon(80, 80, [{
+            tag: 'path',
+            attrs: {
+                d: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z'
+            }
+        }], { fill: 'white' }));
+
+        const heading = document.createElement('h3');
+        heading.style.cssText = `
+            font-size: 24px;
+            font-weight: 700;
+            background: linear-gradient(135deg, #3b82f6 0%, #60a5fa 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin: 0 0 12px;
+        `;
+        heading.textContent = '太棒了！任务全部完成';
+
+        const desc = document.createElement('p');
+        desc.style.cssText = `
+            font-size: 16px;
+            color: #6b7280;
+            margin: 0;
+            line-height: 1.6;
+        `;
+        desc.textContent = '你已经完成了所有学习任务，好好放松一下吧！ ✨';
+
+        const floatStyle = document.createElement('style');
+        floatStyle.textContent = `
+            @keyframes float {
+                0% { transform: translateY(0px); }
+                50% { transform: translateY(-10px); }
+                100% { transform: translateY(0px); }
+            }
+        `;
+
+        card.appendChild(iconCircle);
+        card.appendChild(heading);
+        card.appendChild(desc);
+        card.appendChild(floatStyle);
+        container.replaceChildren(card);
     }
     function initTaskList(routeSignal) {
         const signal = routeSignal || routeAbortController?.signal;
